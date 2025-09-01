@@ -78,7 +78,6 @@ public class LazyMixologyPlugin extends Plugin
 		log.info("Lazy Mixology started!");
 		overlayManager.add(overlay);
 		overlayManager.add(stationHighlightOverlay);
-		overlayManager.add(stationHighlightOverlay);
 	}
 
 	@Override
@@ -86,7 +85,6 @@ public class LazyMixologyPlugin extends Plugin
 	{
 		log.info("Lazy Mixology stopped!");
 		overlayManager.remove(overlay);
-		overlayManager.remove(stationHighlightOverlay);
 		overlayManager.remove(stationHighlightOverlay);
 		highlightedObjects.clear();
 	}
@@ -247,9 +245,17 @@ public class LazyMixologyPlugin extends Plugin
 	{
 		List<BacklogPotion> newBacklog = new ArrayList<>();
 
-		// Generate all 21 required backlog potions (7 types x 3 modifiers)
+		// Generate backlog potions (exclude triple-same-element potions: AAA, LLL, MMM)
 		for (PotionType type : PotionType.values())
 		{
+			// Skip triple-same-element potions (they should only appear in current orders)
+			if (type == PotionType.ALCO_AUGMENTATOR ||     // AAA
+				type == PotionType.LIPLACK_LIQUOR ||       // LLL  
+				type == PotionType.MAMMOTH_MIGHT_MIX)      // MMM
+			{
+				continue;
+			}
+
 			for (PotionModifier modifier : PotionModifier.values())
 			{
 				boolean hasBase = inventoryPotions.getOrDefault(type.getBaseItemId(), 0) > 0;
@@ -258,6 +264,18 @@ public class LazyMixologyPlugin extends Plugin
 				boolean hasProcessed = inventoryPotions.getOrDefault(type.getModifiedItemId(), 0) > 0;
 
 				newBacklog.add(new BacklogPotion(type, modifier, hasBase, hasProcessed));
+			}
+		}
+
+		// Add current orders to backlog (including triple-same-element potions if they're ordered)
+		for (CurrentOrder order : currentOrders)
+		{
+			if (!order.isFulfilled() && order.getPotionType() != null && order.getModifier() != null)
+			{
+				boolean hasBase = inventoryPotions.getOrDefault(order.getPotionType().getBaseItemId(), 0) > 0;
+				boolean hasProcessed = inventoryPotions.getOrDefault(order.getPotionType().getModifiedItemId(), 0) > 0;
+				
+				newBacklog.add(new BacklogPotion(order.getPotionType(), order.getModifier(), hasBase, hasProcessed));
 			}
 		}
 
@@ -335,20 +353,20 @@ public class LazyMixologyPlugin extends Plugin
 		}
 	}
 
-	// TODO: Implement proper mapping from varbit values to potion types
 	private PotionType getPotionTypeFromVarbit(int varbitValue)
 	{
-		// This needs to be populated with actual game data mapping
-		// For now, return null as placeholder
-		return null;
+		if (varbitValue <= 0) {
+			return null;
+		}
+		return PotionType.fromIdx(varbitValue - 1); // Convert 1-based to 0-based
 	}
 
-	// TODO: Implement proper mapping from varbit values to modifiers
 	private PotionModifier getModifierFromVarbit(int varbitValue)
 	{
-		// This needs to be populated with actual game data mapping
-		// For now, return null as placeholder
-		return null;
+		if (varbitValue <= 0) {
+			return null;
+		}
+		return PotionModifier.from(varbitValue - 1); // Convert 1-based to 0-based
 	}
 
 	public List<CurrentOrder> getCurrentOrders()

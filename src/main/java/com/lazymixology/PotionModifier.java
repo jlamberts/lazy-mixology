@@ -1,9 +1,10 @@
 package com.lazymixology;
 
 public enum PotionModifier {
-	CRYSTALISED("Crystalised", "Alembic", AlchemyObject.ALEMBIC),
-	CONCENTRATED("Concentrated", "Retort", AlchemyObject.RETORT),
-	HOMOGENISED("Homogenised", "Agitator", AlchemyObject.AGITATOR);
+	// Order must match reference implementation (0-based indices)
+	HOMOGENISED("Homogenised", "Agitator", AlchemyObject.AGITATOR),     // 0
+	CONCENTRATED("Concentrated", "Retort", AlchemyObject.RETORT),        // 1
+	CRYSTALISED("Crystalised", "Alembic", AlchemyObject.ALEMBIC);        // 2
 
 	private final String displayName;
 	private final String stationName;
@@ -25,6 +26,14 @@ public enum PotionModifier {
 
 	public AlchemyObject getAlchemyObject() {
 		return alchemyObject;
+	}
+
+	public static PotionModifier from(int index) {
+		PotionModifier[] values = values();
+		if (index < 0 || index >= values.length) {
+			return null;
+		}
+		return values[index];
 	}
 
 	@Override

@@ -2,18 +2,22 @@ package com.lazymixology;
 
 import java.util.HashMap;
 import java.util.Map;
+import net.runelite.api.gameval.ItemID;
 
 import static com.lazymixology.PotionComponent.*;
 
 public enum PotionType {
-	// The 7 core potion types specified in requirements
-	MMA("Mystic Mana Amalgam", 30003, 30022, MOX, MOX, AGA),
-	MML("Marley's Moonlight", 30004, 30023, MOX, MOX, LYE),
-	AAM("Azure Aura Mix", 30007, 30026, AGA, AGA, MOX),
-	ALA("Aqualux Amalgam", 30006, 30025, AGA, LYE, AGA),
-	MLL("Megalite Liquid", 30009, 30029, MOX, LYE, LYE),
-	ALL("Anti-Leech Lotion", 30008, 30028, AGA, LYE, LYE),
-	MAL("Mixalot", 30010, 30030, MOX, AGA, LYE);
+	// Complete potion types in game order (matching reference implementation)
+	MAMMOTH_MIGHT_MIX("Mammoth-might mix", ItemID.MM_POTION_MMM_UNFINISHED, ItemID.MM_POTION_MMM_FINISHED, MOX, MOX, MOX),
+	MYSTIC_MANA_AMALGAM("Mystic mana amalgam", ItemID.MM_POTION_MMA_UNFINISHED, ItemID.MM_POTION_MMA_FINISHED, MOX, MOX, AGA), // MMA
+	MARLEYS_MOONLIGHT("Marley's moonlight", ItemID.MM_POTION_MML_UNFINISHED, ItemID.MM_POTION_MML_FINISHED, MOX, MOX, LYE),    // MML
+	ALCO_AUGMENTATOR("Alco-augmentator", ItemID.MM_POTION_AAA_UNFINISHED, ItemID.MM_POTION_AAA_FINISHED, AGA, AGA, AGA),
+	AZURE_AURA_MIX("Azure aura mix", ItemID.MM_POTION_AAM_UNFINISHED, ItemID.MM_POTION_AAM_FINISHED, AGA, AGA, MOX),           // AAM
+	AQUALUX_AMALGAM("Aqualux amalgam", ItemID.MM_POTION_AAL_UNFINISHED, ItemID.MM_POTION_AAL_FINISHED, AGA, LYE, AGA),         // ALA
+	LIPLACK_LIQUOR("Liplack liquor", ItemID.MM_POTION_LLL_UNFINISHED, ItemID.MM_POTION_LLL_FINISHED, LYE, LYE, LYE),
+	MEGALITE_LIQUID("Megalite liquid", ItemID.MM_POTION_LLM_UNFINISHED, ItemID.MM_POTION_LLM_FINISHED, MOX, LYE, LYE),         // MLL
+	ANTI_LEECH_LOTION("Anti-leech lotion", ItemID.MM_POTION_LLA_UNFINISHED, ItemID.MM_POTION_LLA_FINISHED, AGA, LYE, LYE),     // ALL
+	MIXALOT("Mixalot", ItemID.MM_POTION_MAL_UNFINISHED, ItemID.MM_POTION_MAL_FINISHED, MOX, AGA, LYE);                         // MAL
 
 	private final String displayName;
 	private final int baseItemId;
@@ -82,6 +86,14 @@ public enum PotionType {
 	public static PotionType fromItemId(int itemId) {
 		PotionType type = fromBaseItemId(itemId);
 		return type != null ? type : fromModifiedItemId(itemId);
+	}
+
+	public static PotionType fromIdx(int index) {
+		PotionType[] values = values();
+		if (index < 0 || index >= values.length) {
+			return null;
+		}
+		return values[index];
 	}
 
 	@Override
