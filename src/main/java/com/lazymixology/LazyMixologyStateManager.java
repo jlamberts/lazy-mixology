@@ -61,44 +61,60 @@ public class LazyMixologyStateManager {
 				.collect(Collectors.toList());
 
 		// Add current orders to requirements (if they're not already complete in backlog)
-		Set<String> requiredPotions = new HashSet<>();
-		
-		// Add incomplete backlog
-		for (BacklogPotion potion : incomplete) {
-			requiredPotions.add(potion.getDisplayName());
-		}
-		
-		// Add current orders if not already covered
-		for (CurrentOrder order : currentOrders) {
-			if (!order.isFulfilled() && order.getPotionType() != null && order.getModifier() != null) {
-				String orderName = order.getPotionType().getAbbreviation() + ": " + order.getModifier().getDisplayName();
-				requiredPotions.add(orderName);
-			}
-		}
+        Set<String> requiredPotions = getRequiredPotions(currentOrders, incomplete);
 
-		if (requiredPotions.isEmpty()) {
-			return new ActionSuggestion(ActionSuggestion.ActionType.ALL_COMPLETE, 
-										"All backlog and orders complete!", 
+        if (requiredPotions.isEmpty()) {
+			return new ActionSuggestion(ActionSuggestion.ActionType.ALL_COMPLETE,
+										"All backlog and orders complete!",
 										new ArrayList<>());
 		}
 
-		// Determine action based on processing strategy:
-		// 1. Make all missing base potions first
-		// 2. Process all crystalised potions
-		// 3. Process all concentrated potions  
-		// 4. Process all homogenised potions
+		// Determine action based on lazy processing strategy:
+		// 1. Make all base potions for Crystalised processing first (batch preparation)
+		// 2. Make all base potions for Concentrated processing
+		// 3. Make all base potions for Homogenised processing
+		// 4. Process all Crystalised potions at once (batch processing)
+		// 5. Process all Concentrated potions at once
+		// 6. Process all Homogenised potions at once
 
-		// Check for missing base potions
-		List<String> needsBase = incomplete.stream()
-				.filter(potion -> potion.getStatus() == BacklogPotion.BacklogStatus.NEEDS_BASE)
+		// Check for missing base potions in processing priority order
+		List<String> needsBaseCrystalised = incomplete.stream()
+				.filter(potion -> potion.getStatus() == BacklogPotion.BacklogStatus.NEEDS_BASE
+						&& potion.getModifier() == PotionModifier.CRYSTALISED)
 				.map(BacklogPotion::getDisplayName)
 				.sorted()
 				.collect(Collectors.toList());
 
-		if (!needsBase.isEmpty()) {
+		if (!needsBaseCrystalised.isEmpty()) {
 			return new ActionSuggestion(ActionSuggestion.ActionType.MAKE_POTION,
-										"Make base potions first",
-										needsBase);
+										"Make base potions for Crystalised processing",
+										needsBaseCrystalised);
+		}
+
+		List<String> needsBaseConcentrated = incomplete.stream()
+				.filter(potion -> potion.getStatus() == BacklogPotion.BacklogStatus.NEEDS_BASE
+						&& potion.getModifier() == PotionModifier.CONCENTRATED)
+				.map(BacklogPotion::getDisplayName)
+				.sorted()
+				.collect(Collectors.toList());
+
+		if (!needsBaseConcentrated.isEmpty()) {
+			return new ActionSuggestion(ActionSuggestion.ActionType.MAKE_POTION,
+										"Make base potions for Concentrated processing",
+										needsBaseConcentrated);
+		}
+
+		List<String> needsBaseHomogenised = incomplete.stream()
+				.filter(potion -> potion.getStatus() == BacklogPotion.BacklogStatus.NEEDS_BASE
+						&& potion.getModifier() == PotionModifier.HOMOGENISED)
+				.map(BacklogPotion::getDisplayName)
+				.sorted()
+				.collect(Collectors.toList());
+
+		if (!needsBaseHomogenised.isEmpty()) {
+			return new ActionSuggestion(ActionSuggestion.ActionType.MAKE_POTION,
+										"Make base potions for Homogenised processing",
+										needsBaseHomogenised);
 		}
 
 		// Check for potions needing processing in order: Crystalised -> Concentrated -> Homogenised
@@ -122,7 +138,7 @@ public class LazyMixologyStateManager {
 			List<String> concentrated = needsProcessing.get(PotionModifier.CONCENTRATED);
 			concentrated.sort(String::compareTo);
 			return new ActionSuggestion(ActionSuggestion.ActionType.PROCESS_CONCENTRATED,
-										"Process concentrated potions at Retort", 
+										"Process concentrated potions at Retort",
 										concentrated);
 		}
 
@@ -151,4 +167,22 @@ public class LazyMixologyStateManager {
 									"All tasks complete!",
 									new ArrayList<>());
 	}
+
+    private static Set<String> getRequiredPotions(List<CurrentOrder> currentOrders, List<BacklogPotion> incomplete) {
+        Set<String> requiredPotions = new HashSet<>();
+
+        // Add incomplete backlog
+        for (BacklogPotion potion : incomplete) {
+            requiredPotions.add(potion.getDisplayName());
+        }
+
+        // Add current orders if not already covered
+        for (CurrentOrder order : currentOrders) {
+            if (!order.isFulfilled() && order.getPotionType() != null && order.getModifier() != null) {
+                String orderName = order.getPotionType().getAbbreviation() + ": " + order.getModifier().getDisplayName();
+                requiredPotions.add(orderName);
+            }
+        }
+        return requiredPotions;
+    }
 }

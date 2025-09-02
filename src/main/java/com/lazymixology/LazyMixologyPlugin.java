@@ -62,12 +62,23 @@ public class LazyMixologyPlugin extends Plugin
 	private static final int VARBIT_POTION_ORDER_3 = 11319;
 	private static final int VARBIT_POTION_MODIFIER_3 = 11320;
 
+	// Station varbit constants for tracking processing
+	private static final int VARBIT_ALEMBIC_POTION = 11342;    // Crystalised processing
+	private static final int VARBIT_AGITATOR_POTION = 11340;   // Homogenised processing
+	private static final int VARBIT_RETORT_POTION = 11341;     // Concentrated processing
+
 	// Plugin state
 	private boolean inLab = false;
 	private final Map<Integer, Integer> inventoryPotions = new HashMap<>();
 	private List<BacklogPotion> backlogStatus = new ArrayList<>();
 	private List<CurrentOrder> currentOrders = new ArrayList<>();
 	private LazyMixologyStateManager.ActionSuggestion currentAction;
+
+	// Processing tracking state
+	private final Map<String, ProcessedPotion> processedPotions = new HashMap<>();
+	private PotionType alembicPotionType;    // What's currently being processed at Alembic
+	private PotionType agitatorPotionType;   // What's currently being processed at Agitator  
+	private PotionType retortPotionType;     // What's currently being processed at Retort
 
 	// Station highlighting
 	private final Map<AlchemyObject, HighlightedObject> highlightedObjects = new LinkedHashMap<>();
@@ -161,6 +172,10 @@ public class LazyMixologyPlugin extends Plugin
 		backlogStatus.clear();
 		currentOrders.clear();
 		highlightedObjects.clear();
+		processedPotions.clear();
+		alembicPotionType = null;
+		agitatorPotionType = null;
+		retortPotionType = null;
 	}
 
 	@Subscribe
@@ -186,6 +201,17 @@ public class LazyMixologyPlugin extends Plugin
 				log.debug("Potion order changed: varbit={}, value={}", varbitId, value);
 				updateCurrentOrders();
 				updateBacklogStatus();
+				break;
+			
+			// Track station processing
+			case VARBIT_ALEMBIC_POTION:
+				handleStationProcessing(varbitId, value, PotionModifier.CRYSTALISED, "Alembic");
+				break;
+			case VARBIT_AGITATOR_POTION:
+				handleStationProcessing(varbitId, value, PotionModifier.HOMOGENISED, "Agitator");
+				break;
+			case VARBIT_RETORT_POTION:
+				handleStationProcessing(varbitId, value, PotionModifier.CONCENTRATED, "Retort");
 				break;
 		}
 	}
@@ -238,14 +264,39 @@ public class LazyMixologyPlugin extends Plugin
 			}
 		}
 
+		// Clean up ProcessedPotion records for potions no longer in inventory
+		cleanupProcessedPotions();
+
 		log.debug("Updated inventory tracking: {} potions found", inventoryPotions.size());
+	}
+
+	private void cleanupProcessedPotions()
+	{
+		// Remove ProcessedPotion records for potions that are no longer in inventory
+		// This happens when potions are delivered to orders or consumed somehow
+		processedPotions.entrySet().removeIf(entry -> {
+			ProcessedPotion processedPotion = entry.getValue();
+			PotionType type = processedPotion.getType();
+			
+			// Check if we have any processed potions of this type in inventory
+			int inventoryCount = inventoryPotions.getOrDefault(type.getModifiedItemId(), 0);
+			
+			if (inventoryCount == 0)
+			{
+				log.debug("Removing processed potion record: {} (no longer in inventory)", entry.getKey());
+				return true; // Remove this entry
+			}
+			
+			return false; // Keep this entry
+		});
 	}
 
 	private void updateBacklogStatus()
 	{
 		List<BacklogPotion> newBacklog = new ArrayList<>();
 
-		// Generate backlog potions (exclude triple-same-element potions: AAA, LLL, MMM)
+		// Generate 21 specific backlog combinations (7 types × 3 modifiers)
+		// Use ProcessedPotion records to accurately track which modifiers are complete
 		for (PotionType type : PotionType.values())
 		{
 			// Skip triple-same-element potions (they should only appear in current orders)
@@ -256,13 +307,32 @@ public class LazyMixologyPlugin extends Plugin
 				continue;
 			}
 
-			for (PotionModifier modifier : PotionModifier.values())
+			int basePotions = inventoryPotions.getOrDefault(type.getBaseItemId(), 0);
+			int remainingBase = basePotions;
+			
+			// Check each modifier combination in processing priority order (Crystalised -> Concentrated -> Homogenised)
+			PotionModifier[] priorityOrder = {PotionModifier.CRYSTALISED, PotionModifier.CONCENTRATED, PotionModifier.HOMOGENISED};
+			for (PotionModifier modifier : priorityOrder)
 			{
-				boolean hasBase = inventoryPotions.getOrDefault(type.getBaseItemId(), 0) > 0;
-				// For processed potions, we need to check if we have the processed version
-				// TODO: This will need modification once we implement proper modifier tracking
-				boolean hasProcessed = inventoryPotions.getOrDefault(type.getModifiedItemId(), 0) > 0;
-
+				String key = type.getAbbreviation() + ":" + modifier.name();
+				ProcessedPotion processedPotion = processedPotions.get(key);
+				
+				boolean hasProcessed = processedPotion != null && processedPotion.getQuantity() > 0;
+				boolean hasBase = false;
+				
+				// If we have a processed potion of this exact type, we're complete
+				if (hasProcessed)
+				{
+					hasBase = false; // Don't need base if we have processed
+				}
+				// If we have remaining base potions, allocate one to this modifier requirement
+				else if (remainingBase > 0)
+				{
+					hasBase = true;
+					remainingBase--;
+				}
+				// Otherwise we need to make a base potion for this modifier
+				
 				newBacklog.add(new BacklogPotion(type, modifier, hasBase, hasProcessed));
 			}
 		}
@@ -272,8 +342,11 @@ public class LazyMixologyPlugin extends Plugin
 		{
 			if (!order.isFulfilled() && order.getPotionType() != null && order.getModifier() != null)
 			{
-				boolean hasBase = inventoryPotions.getOrDefault(order.getPotionType().getBaseItemId(), 0) > 0;
-				boolean hasProcessed = inventoryPotions.getOrDefault(order.getPotionType().getModifiedItemId(), 0) > 0;
+				String key = order.getPotionType().getAbbreviation() + ":" + order.getModifier().name();
+				ProcessedPotion processedPotion = processedPotions.get(key);
+				
+				boolean hasProcessed = processedPotion != null && processedPotion.getQuantity() > 0;
+				boolean hasBase = inventoryPotions.getOrDefault(order.getPotionType().getBaseItemId(), 0) > 0 && !hasProcessed;
 				
 				newBacklog.add(new BacklogPotion(order.getPotionType(), order.getModifier(), hasBase, hasProcessed));
 			}
@@ -289,6 +362,69 @@ public class LazyMixologyPlugin extends Plugin
 		
 		// Update station highlighting based on current action
 		updateStationHighlighting();
+	}
+
+	private void handleStationProcessing(int varbitId, int value, PotionModifier modifier, String stationName)
+	{
+		if (value == 0)
+		{
+			// Processing finished - record the completed potion
+			PotionType completedType = getStationPotionType(varbitId);
+			if (completedType != null)
+			{
+				recordProcessedPotion(completedType, modifier);
+				log.debug("Finished processing {} at {} -> {}", completedType.getAbbreviation(), stationName, modifier.getDisplayName());
+			}
+			setStationPotionType(varbitId, null);
+		}
+		else
+		{
+			// Processing started - track what type is being processed
+			PotionType startedType = PotionType.fromIdx(value - 1); // Convert 1-based to 0-based
+			setStationPotionType(varbitId, startedType);
+			log.debug("Started processing {} at {}", startedType != null ? startedType.getAbbreviation() : "unknown", stationName);
+		}
+		
+		// Update backlog status after processing changes
+		updateBacklogStatus();
+	}
+
+	private PotionType getStationPotionType(int varbitId)
+	{
+		switch (varbitId)
+		{
+			case VARBIT_ALEMBIC_POTION: return alembicPotionType;
+			case VARBIT_AGITATOR_POTION: return agitatorPotionType;
+			case VARBIT_RETORT_POTION: return retortPotionType;
+			default: return null;
+		}
+	}
+
+	private void setStationPotionType(int varbitId, PotionType potionType)
+	{
+		switch (varbitId)
+		{
+			case VARBIT_ALEMBIC_POTION: alembicPotionType = potionType; break;
+			case VARBIT_AGITATOR_POTION: agitatorPotionType = potionType; break;
+			case VARBIT_RETORT_POTION: retortPotionType = potionType; break;
+		}
+	}
+
+	private void recordProcessedPotion(PotionType type, PotionModifier modifier)
+	{
+		String key = type.getAbbreviation() + ":" + modifier.name();
+		ProcessedPotion existingPotion = processedPotions.get(key);
+		
+		if (existingPotion != null)
+		{
+			existingPotion.addQuantity(1);
+		}
+		else
+		{
+			processedPotions.put(key, new ProcessedPotion(type, modifier, 1));
+		}
+		
+		log.debug("Recorded processed potion: {} (total: {})", key, processedPotions.get(key).getQuantity());
 	}
 
 	public List<BacklogPotion> getBacklogStatus()
