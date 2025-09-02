@@ -14,6 +14,7 @@ import net.runelite.api.coords.LocalPoint;
 import net.runelite.api.TileObject;
 import net.runelite.client.events.ConfigChanged;
 import net.runelite.api.events.GameStateChanged;
+import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.ItemContainerChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.WidgetClosed;
@@ -229,6 +230,23 @@ public class LazyMixologyPlugin extends Plugin
 	}
 
 	@Subscribe
+	public void onChatMessage(ChatMessage event)
+	{
+		if (!inLab || event.getType() != ChatMessageType.GAMEMESSAGE)
+		{
+			return;
+		}
+		
+		String message = event.getMessage();
+		
+		// Check for order delivery messages
+		if (message.contains("deposit some") && (message.contains("fulfil an order") || message.contains("fail to fulfil an order")))
+		{
+			handlePotionDelivery(message);
+		}
+	}
+
+	@Subscribe
 	public void onItemContainerChanged(ItemContainerChanged event)
 	{
 		if (!inLab || event.getContainerId() != InventoryID.INVENTORY.getId())
@@ -430,6 +448,119 @@ public class LazyMixologyPlugin extends Plugin
 		}
 		
 		log.info("Recorded processed potion: {} (total: {})", key, processedPotions.get(key).getQuantity());
+	}
+
+	private void handlePotionDelivery(String message)
+	{
+		log.info("Detected potion delivery: {}", message);
+		
+		// Extract potion name from message like "You deposit some Anti-leech lotion and fulfil an order."
+		// or "You deposit some Azure aura mix, but fail to fulfil an order."
+		String potionName = extractPotionName(message);
+		if (potionName == null)
+		{
+			log.warn("Could not extract potion name from delivery message: {}", message);
+			return;
+		}
+		
+		// Find the PotionType from the name
+		PotionType deliveredType = findPotionTypeByName(potionName);
+		if (deliveredType == null)
+		{
+			log.warn("Could not find PotionType for delivered potion: {}", potionName);
+			return;
+		}
+		
+		log.info("Delivered potion type: {}", deliveredType.getAbbreviation());
+		
+		// Remove ProcessedPotion record - prioritize current orders, then fallback to priority order
+		removeDeliveredPotion(deliveredType);
+		
+		// Update backlog after removal
+		updateBacklogStatus();
+	}
+
+	private String extractPotionName(String message)
+	{
+		// Pattern: "You deposit some [POTION NAME] and fulfil an order." or "..., but fail to fulfil an order."
+		int startIdx = message.indexOf("deposit some ");
+		if (startIdx == -1) return null;
+		
+		startIdx += "deposit some ".length();
+		
+		int endIdx = message.indexOf(" and fulfil", startIdx);
+		if (endIdx == -1) 
+		{
+			endIdx = message.indexOf(", but fail", startIdx);
+		}
+		
+		if (endIdx == -1) return null;
+		
+		return message.substring(startIdx, endIdx);
+	}
+
+	private PotionType findPotionTypeByName(String potionName)
+	{
+		// Map common potion names to PotionType
+		String lowerName = potionName.toLowerCase();
+		
+		// Check each PotionType's display name
+		for (PotionType type : PotionType.values())
+		{
+			if (lowerName.contains(type.getDisplayName().toLowerCase()))
+			{
+				return type;
+			}
+		}
+		
+		return null;
+	}
+
+	private void removeDeliveredPotion(PotionType deliveredType)
+	{
+		// Priority 1: Remove ProcessedPotion that matches current orders first
+		for (CurrentOrder order : currentOrders)
+		{
+			if (order.getPotionType() == deliveredType)
+			{
+				String orderKey = order.getPotionType().getAbbreviation() + ":" + order.getModifier().name();
+				ProcessedPotion processedPotion = processedPotions.get(orderKey);
+				
+				if (processedPotion != null && processedPotion.getQuantity() > 0)
+				{
+					processedPotion.removeQuantity(1);
+					if (processedPotion.getQuantity() <= 0)
+					{
+						processedPotions.remove(orderKey);
+					}
+					log.info("Removed processed potion for order: {} (remaining: {})", orderKey, 
+						processedPotion.getQuantity() > 0 ? processedPotion.getQuantity() : 0);
+					return;
+				}
+			}
+		}
+		
+		// Priority 2: Fallback to priority order (Crystalised -> Concentrated -> Homogenised)
+		PotionModifier[] priorityOrder = {PotionModifier.CRYSTALISED, PotionModifier.CONCENTRATED, PotionModifier.HOMOGENISED};
+		for (PotionModifier modifier : priorityOrder)
+		{
+			String key = deliveredType.getAbbreviation() + ":" + modifier.name();
+			ProcessedPotion processedPotion = processedPotions.get(key);
+			
+			if (processedPotion != null && processedPotion.getQuantity() > 0)
+			{
+				processedPotion.removeQuantity(1);
+				if (processedPotion.getQuantity() <= 0)
+				{
+					processedPotions.remove(key);
+				}
+				log.info("Removed processed potion (fallback priority): {} (remaining: {})", key,
+					processedPotion.getQuantity() > 0 ? processedPotion.getQuantity() : 0);
+				return;
+			}
+		}
+		
+		log.warn("No ProcessedPotion found to remove for delivered type: {}", deliveredType.getAbbreviation());
 	}
 
 	public List<BacklogPotion> getBacklogStatus()
