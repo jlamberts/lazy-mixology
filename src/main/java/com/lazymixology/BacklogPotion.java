@@ -30,7 +30,7 @@ public class BacklogPotion {
 	}
 
 	public boolean isComplete() {
-		return hasBase && hasProcessed;
+		return hasProcessed;  // Complete only if we have processed potions
 	}
 
 	public BacklogStatus getStatus() {

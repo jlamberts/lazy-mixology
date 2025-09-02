@@ -267,13 +267,14 @@ public class LazyMixologyPlugin extends Plugin
 		// Clean up ProcessedPotion records for potions no longer in inventory
 		cleanupProcessedPotions();
 
-		log.debug("Updated inventory tracking: {} potions found", inventoryPotions.size());
+		log.info("Updated inventory tracking: {} potions found - {}", inventoryPotions.size(), inventoryPotions);
 	}
 
 	private void cleanupProcessedPotions()
 	{
 		// Remove ProcessedPotion records for potions that are no longer in inventory
 		// This happens when potions are delivered to orders or consumed somehow
+		log.info("Running cleanup - before: {} records", processedPotions.size());
 		processedPotions.entrySet().removeIf(entry -> {
 			ProcessedPotion processedPotion = entry.getValue();
 			PotionType type = processedPotion.getType();
@@ -283,16 +284,18 @@ public class LazyMixologyPlugin extends Plugin
 			
 			if (inventoryCount == 0)
 			{
-				log.debug("Removing processed potion record: {} (no longer in inventory)", entry.getKey());
+				log.info("Removing processed potion record: {} (no longer in inventory)", entry.getKey());
 				return true; // Remove this entry
 			}
 			
 			return false; // Keep this entry
 		});
+		log.info("Running cleanup - after: {} records", processedPotions.size());
 	}
 
 	private void updateBacklogStatus()
 	{
+		log.info("Starting backlog update - ProcessedPotion records: {}", processedPotions.keySet());
 		List<BacklogPotion> newBacklog = new ArrayList<>();
 
 		// Generate 21 specific backlog combinations (7 types × 3 modifiers)
@@ -319,6 +322,8 @@ public class LazyMixologyPlugin extends Plugin
 				
 				boolean hasProcessed = processedPotion != null && processedPotion.getQuantity() > 0;
 				boolean hasBase = false;
+				
+				log.info("Checking {}: hasProcessed={} (record={})", key, hasProcessed, processedPotion);
 				
 				// If we have a processed potion of this exact type, we're complete
 				if (hasProcessed)
@@ -373,7 +378,7 @@ public class LazyMixologyPlugin extends Plugin
 			if (completedType != null)
 			{
 				recordProcessedPotion(completedType, modifier);
-				log.debug("Finished processing {} at {} -> {}", completedType.getAbbreviation(), stationName, modifier.getDisplayName());
+				log.info("Finished processing {} at {} -> {}", completedType.getAbbreviation(), stationName, modifier.getDisplayName());
 			}
 			setStationPotionType(varbitId, null);
 		}
@@ -382,7 +387,7 @@ public class LazyMixologyPlugin extends Plugin
 			// Processing started - track what type is being processed
 			PotionType startedType = PotionType.fromIdx(value - 1); // Convert 1-based to 0-based
 			setStationPotionType(varbitId, startedType);
-			log.debug("Started processing {} at {}", startedType != null ? startedType.getAbbreviation() : "unknown", stationName);
+			log.info("Started processing {} at {}", startedType != null ? startedType.getAbbreviation() : "unknown", stationName);
 		}
 		
 		// Update backlog status after processing changes
@@ -424,7 +429,7 @@ public class LazyMixologyPlugin extends Plugin
 			processedPotions.put(key, new ProcessedPotion(type, modifier, 1));
 		}
 		
-		log.debug("Recorded processed potion: {} (total: {})", key, processedPotions.get(key).getQuantity());
+		log.info("Recorded processed potion: {} (total: {})", key, processedPotions.get(key).getQuantity());
 	}
 
 	public List<BacklogPotion> getBacklogStatus()
